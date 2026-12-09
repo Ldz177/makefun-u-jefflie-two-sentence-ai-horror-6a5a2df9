@@ -7,6 +7,7 @@ no environment variables, no external reads.
 
 import os
 import re
+import unicodedata
 
 ENTRY = (
     "My agent's context window holds everything I have ever told it. "
@@ -22,6 +23,22 @@ MAX_CHARS = 280
 # whitespace or the end of the string. Quotes inside a sentence must
 # not contain their own sentence-ending punctuation.
 _SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+_TERMINATOR = re.compile(r"[.!?]")
+
+
+def _is_printable_text(entry: str) -> bool:
+    """True when every character is printable text.
+
+    Rejects control characters (Unicode category C: Cc, Cf, Cs, Co,
+    Cn — so \n, \t and other non-printing characters are all refused)
+    and line/paragraph separators (Zl, Zp). Ordinary spaces and
+    printable punctuation stay allowed.
+    """
+    for ch in entry:
+        category = unicodedata.category(ch)
+        if category[0] == "C" or category in ("Zl", "Zp"):
+            return False
+    return True
 
 
 def validate_entry(entry: str) -> None:
@@ -38,6 +55,14 @@ def validate_entry(entry: str) -> None:
         raise ValueError(
             f"entry is {len(entry)} characters, over the {MAX_CHARS} limit"
         )
+    if not _is_printable_text(entry):
+        raise ValueError("entry must not contain control characters")
+    # Exactly two sentence terminators in total, and exactly two of
+    # them in sentence-final position. The first count catches a stray
+    # terminator buried mid-sentence (e.g. an abbreviation or a "!" in
+    # a quote); the second catches a missing or extra sentence.
+    if len(_TERMINATOR.findall(entry)) != 2:
+        raise ValueError("entry must contain exactly two sentence terminators")
     if len(_SENTENCE_END.findall(entry)) != 2:
         raise ValueError("entry must be exactly two sentences")
     entry.encode("utf-8")  # raises if somehow not encodable
